@@ -1,0 +1,1285 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ระบบเฝ้าระวังโครงสร้างอาคาร | Arduino UNO Q &amp; Edge AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <!-- Clean Top Header -->
+  <header class="topbar">
+    <div class="topbar-brand">
+      <div class="brand-logos" aria-label="โลโก้โรงเรียนและโครงการ">
+        <img src="assets/logo-school.png" alt="โลโก้โรงเรียนวังน้ำเย็นวิทยาคม" class="brand-logo-img" />
+        <img src="assets/logo-witsip.jpg" alt="โลโก้ WIT &amp; SIP Level Up With 10" class="brand-logo-img" />
+      </div>
+      <div>
+        <h1>ระบบเฝ้าระวังความผิดปกติของโครงสร้าง (Edge AI)</h1>
+        <p class="subtitle">Arduino UNO Q &bull; Modulino® MOVEMENT &bull; โรงเรียนวังน้ำเย็นวิทยาคม</p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <div id="global-status-pill" class="status-pill status-normal">
+        <span class="pulse-dot"></span>
+        <span id="global-status-text">ระดับ 1: ปกติ (Normal)</span>
+      </div>
+      <button id="btn-share-live" class="btn btn-outline btn-sm" title="สร้างลิงก์ให้คนอื่นเปิดดูข้อมูลเดียวกันแบบเรียลไทม์">📡 แชร์ลิงก์ดูสด</button>
+      <button id="btn-quick-backup" class="btn btn-primary btn-sm" title="สร้างแบ็คอัพและดาวน์โหลดไฟล์ทันที">💾 แบ็คอัพทันที</button>
+      <button id="btn-fullscreen-toggle" class="btn btn-outline btn-sm" title="ขยายเต็มหน้าจอ">⛶ เต็มหน้าจอ</button>
+      <button id="btn-theme-toggle" class="btn btn-outline btn-sm" title="สลับโหมดสว่าง/มืด">☀️ โหมดสว่าง</button>
+      <button id="btn-buzzer-toggle" class="btn btn-outline btn-sm" title="เปิด/ปิดเสียงแจ้งเตือน">
+        <span id="buzzer-icon">🔇</span> เสียงเตือน: ปิด
+      </button>
+    </div>
+  </header>
+
+  <!-- Simple Navigation Tabs -->
+  <nav class="nav-tabs" aria-label="เมนูหลัก">
+    <div class="nav-tabs-inner">
+      <button class="nav-tab active" data-tab="dashboard">📊 หน้าหลัก &amp; รูปตึก</button>
+      <button class="nav-tab" data-tab="sensors">🔌 รับค่าเซ็นเซอร์อื่น</button>
+      <button class="nav-tab" data-tab="project-info">📘 ข้อมูลโครงงาน</button>
+      <button class="nav-tab" data-tab="results">📈 ตารางทดลอง</button>
+      <button class="nav-tab" data-tab="backups">💾 แบ็คอัพประวัติ</button>
+      <button class="nav-tab" data-tab="earthquake">🌏 แผ่นดินไหว (USGS)</button>
+    </div>
+  </nav>
+
+  <main class="container">
+    <!-- TAB 1: CLEAN & EASY-TO-READ DASHBOARD -->
+    <section id="tab-dashboard" class="tab-panel active">
+      <!-- Top Control Bar: Sensor Source + 4 Easy Simulation Buttons -->
+      <div class="control-strip card">
+        <div class="control-group">
+          <span class="control-label">กำลังรับค่าจาก:</span>
+          <span id="active-source-badge" class="badge badge-info">โหมดจำลองฟิสิกส์ (Simulator)</span>
+          <button id="btn-connect-applab" class="btn btn-sm btn-primary" title="ดึงค่าจาก Arduino UNO Q (/api/telemetry)">🔗 เชื่อมต่อ UNO Q (App Lab)</button>
+          <button class="btn btn-sm btn-outline" onclick="switchTab('sensors')">เซ็นเซอร์อื่น</button>
+        </div>
+        <div class="control-group sim-buttons">
+          <span class="control-label">ทดลองกดดูสภาวะ:</span>
+          <button class="btn btn-sm sim-btn active" data-mode="ปกติ">1. ปกติ</button>
+          <button class="btn btn-sm sim-btn" data-mode="ค่อนข้างปกติ">2. ค่อนข้างปกติ</button>
+          <button class="btn btn-sm sim-btn" data-mode="เฝ้าระวัง">3. เฝ้าระวัง</button>
+          <button class="btn btn-sm sim-btn" data-mode="ผิดปกติ">4. ผิดปกติ</button>
+          <button id="btn-live-sensor-mode" class="btn btn-sm sim-btn" data-mode="LIVE" title="สลับไปอ่านค่าจริงจากเซ็นเซอร์แบบเรียลไทม์">📡 อ่านค่าเซนเซอร์จริง (เรียลไทม์)</button>
+        </div>
+      </div>
+
+      <!-- MQTT Live Share Bar (hidden until sharing or viewing ?room=...) -->
+      <div id="share-live-bar" class="share-live-bar card" style="display: none;">
+        <div class="share-live-left">
+          <span id="share-role-badge" class="badge badge-success">🟢 กำลังถ่ายทอดสด</span>
+          <span id="share-conn-text" class="share-conn-text">กำลังเชื่อมต่อ MQTT Broker...</span>
+        </div>
+        <div class="share-live-right">
+          <div id="share-qr-box" class="share-qr-box" style="display: none;" title="ใช้กล้องมือถือหรือ iPad สแกนเพื่อเปิดดูสด">
+            <img id="share-qr-img" alt="QR Code สำหรับมือถือ/iPad" class="share-qr-img" />
+          </div>
+          <input id="share-link-input" type="text" readonly class="share-link-input" aria-label="ลิงก์สำหรับแชร์ดูข้อมูลสด" />
+          <button id="btn-copy-share-link" class="btn btn-sm btn-primary">📋 คัดลอกลิงก์</button>
+          <button id="btn-native-share" class="btn btn-sm btn-outline">📱 ส่งเข้ามือถือ/iPad</button>
+          <button id="btn-stop-share" class="btn btn-sm btn-outline">⏹️ หยุดแชร์</button>
+        </div>
+      </div>
+      <div class="kpi-strip kpi-5">
+        <div class="kpi-card kpi-cyan">
+          <span class="kpi-label">ความถี่สั่นสะเทือน (Peak Freq)</span>
+          <div class="kpi-value" id="kpi-freq">0.00 Hz</div>
+        </div>
+        <div class="kpi-card kpi-emerald">
+          <span class="kpi-label">ระยะโยกยอดตึก (Displacement)</span>
+          <div class="kpi-value" id="kpi-disp">0.00 mm</div>
+        </div>
+        <div class="kpi-card kpi-blue">
+          <span class="kpi-label">ความเร่งสั่นสะเทือน (RMS)</span>
+          <div class="kpi-value" id="kpi-rms">0.000 g</div>
+        </div>
+        <div class="kpi-card kpi-violet">
+          <span class="kpi-label">มุมเอียง / บิดตัว (Tilt / |g<sub>z</sub>|)</span>
+          <div class="kpi-value" id="kpi-gz">0.0°</div>
+        </div>
+        <div class="kpi-card kpi-amber">
+          <span class="kpi-label">ความเร็วประมวลผล Edge AI</span>
+          <div class="kpi-value" id="kpi-latency">12 ms</div>
+        </div>
+      </div>
+
+      <!-- 2-Column Clean Layout -->
+      <div class="dashboard-grid">
+        <!-- LEFT: Building Visual + Collapsible Physics Sliders -->
+        <div class="card building-card">
+          <div class="card-header">
+            <div>
+              <h2>แบบจำลองตึก 3 ชั้น</h2>
+              <p class="card-desc">ขยับตามค่าการสั่นจริงจากเซ็นเซอร์</p>
+            </div>
+            <span id="building-sensor-tag" class="badge badge-mono">LSM6DSOX @ ชั้น 3</span>
+          </div>
+
+          <div class="building-stage">
+            <svg id="building-svg" viewBox="0 0 420 440" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ภาพจำลองโครงสร้างอาคาร 3 ชั้นพร้อมเซ็นเซอร์">
+              <defs>
+                <linearGradient id="bgGrid" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#070d1a" />
+                  <stop offset="100%" stop-color="#131e36" />
+                </linearGradient>
+                <linearGradient id="slabGrad" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#1d4ed8" />
+                  <stop offset="50%" stop-color="#3b82f6" />
+                  <stop offset="100%" stop-color="#1e40af" />
+                </linearGradient>
+                <linearGradient id="slabTopGrad" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#0284c7" />
+                  <stop offset="50%" stop-color="#38bdf8" />
+                  <stop offset="100%" stop-color="#0369a1" />
+                </linearGradient>
+                <linearGradient id="colGrad" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#64748b" />
+                  <stop offset="50%" stop-color="#cbd5e1" />
+                  <stop offset="100%" stop-color="#475569" />
+                </linearGradient>
+                <linearGradient id="glassPane" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.10" />
+                  <stop offset="100%" stop-color="#1d4ed8" stop-opacity="0.03" />
+                </linearGradient>
+                <!-- Dynamic Thermal Stress Gradients (updated by JS) -->
+                <linearGradient id="heatCol1L" x1="0" y1="1" x2="0" y2="0">
+                  <stop offset="0%" stop-color="#0ea5e9" />
+                  <stop offset="100%" stop-color="#22d3ee" />
+                </linearGradient>
+                <linearGradient id="heatCol1R" x1="0" y1="1" x2="0" y2="0">
+                  <stop offset="0%" stop-color="#0ea5e9" />
+                  <stop offset="100%" stop-color="#22d3ee" />
+                </linearGradient>
+                <linearGradient id="heatCol2L" x1="0" y1="1" x2="0" y2="0">
+                  <stop offset="0%" stop-color="#22d3ee" />
+                  <stop offset="100%" stop-color="#10b981" />
+                </linearGradient>
+                <linearGradient id="heatCol2R" x1="0" y1="1" x2="0" y2="0">
+                  <stop offset="0%" stop-color="#22d3ee" />
+                  <stop offset="100%" stop-color="#10b981" />
+                </linearGradient>
+                <linearGradient id="heatCol3L" x1="0" y1="1" x2="0" y2="0">
+                  <stop offset="0%" stop-color="#10b981" />
+                  <stop offset="100%" stop-color="#38bdf8" />
+                </linearGradient>
+                <linearGradient id="heatCol3R" x1="0" y1="1" x2="0" y2="0">
+                  <stop offset="0%" stop-color="#10b981" />
+                  <stop offset="100%" stop-color="#38bdf8" />
+                </linearGradient>
+                <linearGradient id="heatSlab1" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#0ea5e9" />
+                  <stop offset="50%" stop-color="#38bdf8" />
+                  <stop offset="100%" stop-color="#0ea5e9" />
+                </linearGradient>
+                <linearGradient id="heatSlab2" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#0ea5e9" />
+                  <stop offset="50%" stop-color="#38bdf8" />
+                  <stop offset="100%" stop-color="#0ea5e9" />
+                </linearGradient>
+                <linearGradient id="heatSlab3" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#0ea5e9" />
+                  <stop offset="50%" stop-color="#38bdf8" />
+                  <stop offset="100%" stop-color="#0ea5e9" />
+                </linearGradient>
+                <linearGradient id="thermalLegendGrad" x1="0" y1="1" x2="0" y2="0">
+                  <stop offset="0%" stop-color="#0ea5e9" />
+                  <stop offset="28%" stop-color="#10b981" />
+                  <stop offset="58%" stop-color="#facc15" />
+                  <stop offset="80%" stop-color="#f97316" />
+                  <stop offset="100%" stop-color="#ef4444" />
+                </linearGradient>
+                <filter id="heatBlur" x="-100%" y="-100%" width="300%" height="300%">
+                  <feGaussianBlur stdDeviation="8" />
+                </filter>
+                <filter id="glowGreen" x="-40%" y="-40%" width="180%" height="180%">
+                  <feGaussianBlur stdDeviation="3.5" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+
+              <rect width="420" height="440" rx="12" fill="url(#bgGrid)" />
+              <g stroke="#1e293b" stroke-width="0.8">
+                <line x1="0" y1="80" x2="420" y2="80" />
+                <line x1="0" y1="160" x2="420" y2="160" />
+                <line x1="0" y1="240" x2="420" y2="240" />
+                <line x1="0" y1="320" x2="420" y2="320" />
+                <line x1="105" y1="0" x2="105" y2="440" />
+                <line x1="210" y1="0" x2="210" y2="440" />
+                <line x1="315" y1="0" x2="315" y2="440" />
+              </g>
+
+              <line x1="210" y1="30" x2="210" y2="386" stroke="#334155" stroke-width="1.2" stroke-dasharray="5,5" />
+
+              <!-- Base -->
+              <rect x="34" y="384" width="352" height="24" rx="5" fill="#1e293b" stroke="#475569" stroke-width="1.5" />
+              <text x="210" y="401" text-anchor="middle" fill="#cbd5e1" font-size="11" font-family="IBM Plex Sans Thai, sans-serif">
+                ฐานยึดโต๊ะทดลอง &bull; Arduino UNO Q
+              </text>
+
+              <g transform="translate(314, 366)">
+                <rect x="0" y="0" width="54" height="18" rx="3" fill="#0f766e" stroke="#2dd4bf" stroke-width="1.2" />
+                <text x="27" y="12" text-anchor="middle" fill="#ecfeff" font-size="7.5" font-weight="700" font-family="JetBrains Mono, monospace">UNO Q</text>
+                <circle id="board-led" cx="46" cy="5" r="2.2" fill="#34d399" />
+              </g>
+
+              <rect x="106" y="374" width="28" height="10" rx="2" fill="#475569" stroke="#64748b" />
+              <rect x="286" y="374" width="28" height="10" rx="2" fill="#475569" stroke="#64748b" />
+
+              <!-- Animated Building Frame -->
+              <g id="building-frame">
+                <line id="bcol-1-l" x1="132" y1="364" x2="132" y2="274" stroke="#334155" stroke-width="5" stroke-linecap="round" />
+                <line id="bcol-1-r" x1="312" y1="364" x2="312" y2="274" stroke="#334155" stroke-width="5" stroke-linecap="round" />
+                <line id="bcol-2-l" x1="132" y1="274" x2="132" y2="184" stroke="#334155" stroke-width="5" stroke-linecap="round" />
+                <line id="bcol-2-r" x1="312" y1="274" x2="312" y2="184" stroke="#334155" stroke-width="5" stroke-linecap="round" />
+                <line id="bcol-3-l" x1="132" y1="184" x2="132" y2="94" stroke="#334155" stroke-width="5" stroke-linecap="round" />
+                <line id="bcol-3-r" x1="312" y1="184" x2="312" y2="94" stroke="#334155" stroke-width="5" stroke-linecap="round" />
+
+                <polygon id="glass-1" points="120,374 300,374 300,282 120,282" fill="url(#glassPane)" />
+                <polygon id="glass-2" points="120,282 300,282 300,192 120,192" fill="url(#glassPane)" />
+                <polygon id="glass-3" points="120,192 300,192 300,102 120,102" fill="url(#glassPane)" />
+
+                <line id="col-1-l" x1="120" y1="374" x2="120" y2="282" stroke="url(#heatCol1L)" stroke-width="10" stroke-linecap="round" />
+                <line id="col-1-r" x1="300" y1="374" x2="300" y2="282" stroke="url(#heatCol1R)" stroke-width="10" stroke-linecap="round" />
+                <line id="brace-1-a" x1="120" y1="374" x2="300" y2="282" stroke="#475569" stroke-width="2.2" stroke-dasharray="4,3" />
+                <line id="brace-1-b" x1="300" y1="374" x2="120" y2="282" stroke="#475569" stroke-width="2.2" stroke-dasharray="4,3" />
+                <rect id="slab-1" x="108" y="276" width="204" height="13" rx="3" fill="url(#heatSlab1)" stroke="#93c5fd" stroke-width="1.2" />
+
+                <line id="col-2-l" x1="120" y1="282" x2="120" y2="192" stroke="url(#heatCol2L)" stroke-width="10" stroke-linecap="round" />
+                <line id="col-2-r" x1="300" y1="282" x2="300" y2="192" stroke="url(#heatCol2R)" stroke-width="10" stroke-linecap="round" />
+                <line id="brace-2-a" x1="120" y1="282" x2="300" y2="192" stroke="#475569" stroke-width="2.2" stroke-dasharray="4,3" />
+                <line id="brace-2-b" x1="300" y1="282" x2="120" y2="192" stroke="#475569" stroke-width="2.2" stroke-dasharray="4,3" />
+                <rect id="slab-2" x="108" y="186" width="204" height="13" rx="3" fill="url(#heatSlab2)" stroke="#93c5fd" stroke-width="1.2" />
+
+                <line id="col-3-l" x1="120" y1="192" x2="120" y2="102" stroke="url(#heatCol3L)" stroke-width="10" stroke-linecap="round" />
+                <line id="col-3-r" x1="300" y1="192" x2="300" y2="102" stroke="url(#heatCol3R)" stroke-width="10" stroke-linecap="round" />
+                <line id="brace-3-a" x1="120" y1="192" x2="300" y2="102" stroke="#475569" stroke-width="2.2" stroke-dasharray="4,3" />
+                <line id="brace-3-b" x1="300" y1="192" x2="120" y2="102" stroke="#475569" stroke-width="2.2" stroke-dasharray="4,3" />
+                <rect id="slab-3" x="108" y="96" width="204" height="14" rx="3" fill="url(#heatSlab3)" stroke="#bae6fd" stroke-width="1.4" />
+
+                <g id="extra-mass-block" opacity="0" transform="translate(0,0)">
+                  <rect x="124" y="64" width="54" height="30" rx="5" fill="#f59e0b" stroke="#fde68a" stroke-width="1.5" />
+                  <text x="151" y="83" text-anchor="middle" fill="#0f172a" font-size="10" font-weight="700" font-family="JetBrains Mono, monospace">+MASS</text>
+                </g>
+
+                <g id="sensor-top-node">
+                  <rect x="182" y="72" width="56" height="23" rx="5" fill="#10b981" stroke="#a7f3d0" stroke-width="1.5" filter="url(#glowGreen)" />
+                  <text x="210" y="87" text-anchor="middle" fill="#022c22" font-size="9.5" font-weight="700" font-family="JetBrains Mono, monospace">IMU 6-AX</text>
+                  <path id="sensor-wave-1" d="M 196 63 Q 210 54 224 63" fill="none" stroke="#34d399" stroke-width="1.6" opacity="0.85" />
+                  <path id="sensor-wave-2" d="M 189 56 Q 210 44 231 56" fill="none" stroke="#34d399" stroke-width="1.2" opacity="0.45" />
+                </g>
+
+                <g id="sensor-mid-node" opacity="0.4">
+                  <rect x="255" y="170" width="42" height="15" rx="3" fill="#38bdf8" stroke="#bae6fd" stroke-width="1.2" />
+                  <text x="276" y="180.5" text-anchor="middle" fill="#082f49" font-size="8" font-weight="700" font-family="JetBrains Mono, monospace">EXT-2</text>
+                </g>
+
+                <g id="joint-heat-halos" filter="url(#heatBlur)">
+                  <circle id="halo-1l" cx="120" cy="282" r="14" fill="#0ea5e9" opacity="0.2" />
+                  <circle id="halo-1r" cx="300" cy="282" r="14" fill="#0ea5e9" opacity="0.2" />
+                  <circle id="halo-2l" cx="120" cy="192" r="14" fill="#0ea5e9" opacity="0.2" />
+                  <circle id="halo-2r" cx="300" cy="192" r="14" fill="#0ea5e9" opacity="0.2" />
+                  <circle id="halo-3l" cx="120" cy="102" r="14" fill="#0ea5e9" opacity="0.2" />
+                  <circle id="halo-3r" cx="300" cy="102" r="14" fill="#0ea5e9" opacity="0.2" />
+                </g>
+
+                <g id="joint-nodes">
+                  <circle id="joint-1l" cx="120" cy="282" r="5.5" fill="#e2e8f0" stroke="#0f172a" stroke-width="1.5" />
+                  <circle id="joint-1r" cx="300" cy="282" r="5.5" fill="#e2e8f0" stroke="#0f172a" stroke-width="1.5" />
+                  <circle id="joint-2l" cx="120" cy="192" r="5.5" fill="#e2e8f0" stroke="#0f172a" stroke-width="1.5" />
+                  <circle id="joint-2r" cx="300" cy="192" r="5.5" fill="#e2e8f0" stroke="#0f172a" stroke-width="1.5" />
+                  <circle id="joint-3l" cx="120" cy="102" r="5.5" fill="#e2e8f0" stroke="#0f172a" stroke-width="1.5" />
+                  <circle id="joint-3r" cx="300" cy="102" r="5.5" fill="#e2e8f0" stroke="#0f172a" stroke-width="1.5" />
+                </g>
+              </g>
+
+              <text x="48" y="106" fill="#94a3b8" font-size="11" font-family="IBM Plex Sans Thai, sans-serif">ชั้น 3 (หลังคา)</text>
+              <text x="48" y="196" fill="#94a3b8" font-size="11" font-family="IBM Plex Sans Thai, sans-serif">ชั้น 2</text>
+              <text x="48" y="286" fill="#94a3b8" font-size="11" font-family="IBM Plex Sans Thai, sans-serif">ชั้น 1</text>
+
+              <rect x="14" y="14" width="166" height="44" rx="8" fill="#0f172a" fill-opacity="0.88" stroke="#334155" />
+              <text x="24" y="31" fill="#94a3b8" font-size="10">ระยะโยกยอดอาคาร:</text>
+              <text id="svg-disp-val" x="24" y="48" fill="#38bdf8" font-size="13" font-weight="700" font-family="JetBrains Mono, monospace">0.00 mm</text>
+
+              <rect x="250" y="14" width="156" height="44" rx="8" fill="#0f172a" fill-opacity="0.88" stroke="#334155" />
+              <text x="260" y="31" fill="#94a3b8" font-size="10">ความถี่เด่น (Peak):</text>
+              <text id="svg-freq-val" x="260" y="48" fill="#34d399" font-size="13" font-weight="700" font-family="JetBrains Mono, monospace">0.00 Hz</text>
+
+              <!-- Thermal Stress Colorbar Legend -->
+              <g transform="translate(368, 95)">
+                <rect x="-8" y="-14" width="44" height="196" rx="8" fill="#0f172a" fill-opacity="0.85" stroke="#334155" stroke-width="1" />
+                <text x="14" y="-2" text-anchor="middle" fill="#cbd5e1" font-size="8.5" font-weight="700">ความเอียง</text>
+                <rect x="6" y="8" width="12" height="148" rx="6" fill="url(#thermalLegendGrad)" stroke="#475569" stroke-width="0.8" />
+                <text x="14" y="168" text-anchor="middle" fill="#38bdf8" font-size="8" font-weight="700">ปกติ</text>
+                <text x="14" y="177" text-anchor="middle" fill="#94a3b8" font-size="7.5" id="svg-heat-pct">0%</text>
+                <polygon id="svg-heat-pointer" points="0,156 5,152 5,160" fill="#ffffff" />
+              </g>
+            </svg>
+          </div>
+
+          <!-- Collapsible Physics Sliders (kept tidy so main screen stays uncluttered) -->
+          <details class="advanced-fold">
+            <summary>⚙️ ปรับค่าฟิสิกส์จำลองเพิ่มเติม (k, m, แรงกระตุ้น)</summary>
+            <div class="physics-controls">
+              <div class="slider-row">
+                <label for="slider-stiffness">ความแข็งเกร็งโครงสร้าง (k): <strong id="val-stiffness">100%</strong></label>
+                <input id="slider-stiffness" type="range" min="30" max="120" value="100" />
+              </div>
+              <div class="slider-row">
+                <label for="slider-mass">มวลโครงสร้าง (m): <strong id="val-mass">100%</strong></label>
+                <input id="slider-mass" type="range" min="80" max="200" value="100" />
+              </div>
+              <div class="slider-row">
+                <label for="slider-force">แรงกระตุ้นภายนอก (Excitation): <strong id="val-force">0%</strong></label>
+                <input id="slider-force" type="range" min="0" max="100" value="0" />
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <!-- RIGHT: Combined Single-Screen AI Analysis + 6-Axis + Live Charts -->
+        <div class="right-stack">
+          <div class="ai-telemetry-split">
+            <!-- 1. AI Result Card (Compact) -->
+            <div class="card compact-card">
+              <div class="card-header">
+                <h2>ผลการวิเคราะห์จาก Edge AI</h2>
+                <div class="model-switch-group" title="สลับระหว่างโมเดลมาตรฐานกับโมเดลที่เทรนเอง">
+                  <button id="btn-use-builtin-model" class="model-pill active">🧠 โมเดลมาตรฐาน</button>
+                  <button id="btn-use-custom-model" class="model-pill">🤖 โมเดลที่เทรนเอง</button>
+                  <span id="latency-badge" class="badge badge-mono">12 ms</span>
+                </div>
+              </div>
+
+              <div class="ai-result-banner" id="ai-result-banner">
+                <div>
+                  <div class="ai-pred-label">สถานะที่ตรวจพบ</div>
+                  <div id="ai-pred-class" class="ai-pred-value">ปกติ</div>
+                </div>
+                <div class="ai-score-group">
+                  <div>
+                    <span class="ai-pred-label">ความมั่นใจ</span>
+                    <div id="ai-confidence" class="ai-metric-big">96%</div>
+                  </div>
+                  <div>
+                    <span class="ai-pred-label">Anomaly Score</span>
+                    <div id="ai-anomaly-score" class="ai-metric-big">0.08</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="prob-list" id="prob-list">
+                <div class="prob-item">
+                  <span>ปกติ</span>
+                  <div class="prob-bar-bg"><div id="bar-ปกติ" class="prob-bar fill-green" style="width: 96%"></div></div>
+                  <span id="pct-ปกติ" class="prob-pct">96%</span>
+                </div>
+                <div class="prob-item">
+                  <span>ค่อนข้างปกติ</span>
+                  <div class="prob-bar-bg"><div id="bar-ค่อนข้างปกติ" class="prob-bar fill-blue" style="width: 3%"></div></div>
+                  <span id="pct-ค่อนข้างปกติ" class="prob-pct">3%</span>
+                </div>
+                <div class="prob-item">
+                  <span>เฝ้าระวัง</span>
+                  <div class="prob-bar-bg"><div id="bar-เฝ้าระวัง" class="prob-bar fill-amber" style="width: 1%"></div></div>
+                  <span id="pct-เฝ้าระวัง" class="prob-pct">1%</span>
+                </div>
+                <div class="prob-item">
+                  <span>ผิดปกติ</span>
+                  <div class="prob-bar-bg"><div id="bar-ผิดปกติ" class="prob-bar fill-red" style="width: 0%"></div></div>
+                  <span id="pct-ผิดปกติ" class="prob-pct">0%</span>
+                </div>
+              </div>
+
+              <div class="decision-box">
+                <div class="decision-header">
+                  <span>ยืนยันต่อเนื่อง (โหมดตอบสนองไว):</span>
+                  <strong id="window-counter-text">0 / 1 รอบ</strong>
+                </div>
+                <div class="window-dots" id="window-dots">
+                  <span class="w-dot"></span>
+                </div>
+                <details class="advanced-fold-inline">
+                  <summary>ปรับเกณฑ์ตัดสินใจ (Thresholds)</summary>
+                  <div class="decision-settings">
+                    <label>มั่นใจ &ge; <input id="cfg-conf-thresh" type="number" min="50" max="99" value="70" />%</label>
+                    <label>Anomaly &gt; <input id="cfg-anom-thresh" type="number" min="0.1" max="5" step="0.1" value="0.6" /></label>
+                    <label>ยืนยัน <input id="cfg-n-windows" type="number" min="1" max="10" value="1" /> รอบ</label>
+                  </div>
+                </details>
+              </div>
+            </div>
+
+            <!-- 2. Compact 6-Axis Sensor Values + Mini Alert Log -->
+            <div class="card compact-card">
+              <div class="card-header">
+                <h2>ค่าเซ็นเซอร์ 6 แกน (LSM6DSOX)</h2>
+                <span id="sample-rate-badge" class="badge badge-mono">50 Hz</span>
+              </div>
+              <div class="sensor-groups-compact">
+                <div class="sensor-group">
+                  <div class="sensor-group-title">ความเร่ง (m/s&sup2;)</div>
+                  <div class="telemetry-row-3">
+                    <div class="metric-box accel-box"><span class="metric-label">a<sub>x</sub></span><span id="val-ax" class="metric-value">0.00</span></div>
+                    <div class="metric-box accel-box"><span class="metric-label">a<sub>y</sub></span><span id="val-ay" class="metric-value">0.00</span></div>
+                    <div class="metric-box accel-box"><span class="metric-label">a<sub>z</sub></span><span id="val-az" class="metric-value">9.81</span></div>
+                  </div>
+                </div>
+                <div class="sensor-group">
+                  <div class="sensor-group-title">ความเร็วเชิงมุม (&deg;/s)</div>
+                  <div class="telemetry-row-3">
+                    <div class="metric-box gyro-box"><span class="metric-label">g<sub>x</sub></span><span id="val-gx" class="metric-value">0.00</span></div>
+                    <div class="metric-box gyro-box"><span class="metric-label">g<sub>y</sub></span><span id="val-gy" class="metric-value">0.00</span></div>
+                    <div class="metric-box gyro-box"><span class="metric-label">g<sub>z</sub></span><span id="val-gz" class="metric-value">0.00</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="mini-log-header">
+                <span>ประวัติแจ้งเตือนล่าสุด</span>
+                <button id="btn-clear-log" class="btn btn-sm btn-outline" style="padding:2px 8px;font-size:0.72rem;">ล้าง</button>
+              </div>
+              <div id="alert-log" class="alert-log compact-log"></div>
+            </div>
+          </div>
+
+          <!-- 3. Real-time Charts Side-by-Side (Always visible without scrolling) -->
+          <div class="charts-row">
+            <div class="card chart-card compact-card">
+              <div class="card-header">
+                <h3>กราฟคลื่นการสั่นสะเทือน (Time)</h3>
+                <span class="legend-inline">
+                  <i class="dot-cyan"></i> a<sub>x</sub>
+                  <i class="dot-emerald"></i> a<sub>y</sub>
+                  <i class="dot-amber"></i> g<sub>z</sub>
+                </span>
+              </div>
+              <canvas id="chart-time" width="460" height="150"></canvas>
+            </div>
+
+            <div class="card chart-card compact-card">
+              <div class="card-header">
+                <h3>กราฟสเปกตรัมความถี่ (FFT)</h3>
+                <span class="badge badge-mono" id="fft-peak-badge">Peak: 0.0 Hz</span>
+              </div>
+              <canvas id="chart-fft" width="460" height="150"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: EXTERNAL SENSOR CONNECTIONS -->
+    <section id="tab-sensors" class="tab-panel">
+      <div class="sensors-grid">
+        <div class="card">
+          <div class="card-header">
+            <h2>1. เชื่อมต่อผ่าน USB Serial (Web Serial API)</h2>
+            <span id="serial-status" class="badge badge-muted">ยังไม่เชื่อมต่อ</span>
+          </div>
+          <p class="card-desc">
+            รับค่าจากบอร์ด <strong>Arduino UNO Q</strong>, Arduino, ESP32 หรือเซ็นเซอร์สั่นสะเทือนอื่น ๆ ผ่านสาย USB (Chrome / Edge)
+          </p>
+          <div class="form-row">
+            <label for="serial-baud">Baud Rate:</label>
+            <select id="serial-baud">
+              <option value="115200" selected>115200</option>
+              <option value="9600">9600</option>
+              <option value="57600">57600</option>
+              <option value="230400">230400</option>
+            </select>
+            <button id="btn-connect-serial" class="btn btn-primary">เลือกพอร์ต &amp; เชื่อมต่อ</button>
+            <button id="btn-disconnect-serial" class="btn btn-outline" disabled>ตัดการเชื่อมต่อ</button>
+          </div>
+          <div class="code-hint">
+            <strong>รูปแบบข้อมูลที่ส่งได้ (ทีละบรรทัด):</strong>
+            <code>{"ax":0.15,"ay":-0.08,"az":9.81,"gx":1.2,"gy":-0.4,"gz":0.9,"label":"Normal_Vib","confidence":0.92,"anomaly":0.14}</code>
+            <span>หรือแบบ CSV 6 แกน: <code>0.15,-0.08,9.81,1.20,-0.40,0.90</code></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>2. รับค่าผ่านเครือข่าย (WebSocket / HTTP)</h2>
+            <span id="net-status" class="badge badge-muted">ยังไม่เชื่อมต่อ</span>
+          </div>
+          <p class="card-desc">
+            เชื่อมต่อกับเซ็นเซอร์ไร้สาย (ESP32 Wi-Fi, Raspberry Pi, Node-RED) หรือ API เซ็นเซอร์อื่น ๆ
+          </p>
+          <div class="form-stack">
+            <div class="form-row">
+              <input id="ws-url" type="text" placeholder="ws://192.168.1.100:81/ws" value="ws://localhost:8080/sensor" />
+              <button id="btn-connect-ws" class="btn btn-primary">เชื่อมต่อ WebSocket</button>
+            </div>
+            <div class="form-row">
+              <input id="http-url" type="text" placeholder="http://192.168.1.100/api/vibration" />
+              <button id="btn-poll-http" class="btn btn-outline">ดึงค่า HTTP (ทุก 200ms)</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>3. ป้อนค่าทดสอบ / เพิ่มเซ็นเซอร์เสริม</h2>
+            <span class="badge badge-info">Multi-point</span>
+          </div>
+          <p class="card-desc">
+            ส่งข้อมูล JSON จากเซ็นเซอร์อื่นเข้าสู่ระบบโดยตรง หรือเปิดแสดงโหนดเซ็นเซอร์เสริมชั้น 2 บนรูปตึก
+          </p>
+          <textarea id="manual-json-input" rows="4" class="mono-textarea">{"sensorId":"EXT-FLOOR2","ax":0.85,"ay":-0.62,"az":9.78,"gx":4.5,"gy":1.2,"gz":6.8,"label":"Anomaly_Loose","confidence":0.88,"anomaly":0.79}</textarea>
+          <div class="form-row" style="margin-top: 10px;">
+            <button id="btn-inject-json" class="btn btn-primary">ส่งค่าเข้าสู่ระบบทันที</button>
+            <label class="checkbox-label">
+              <input type="checkbox" id="chk-show-mid-sensor" />
+              แสดงโหนดเซ็นเซอร์เสริม (ชั้น 2) บนรูปตึก
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>4. นำเข้าไฟล์บันทึกเซ็นเซอร์ (CSV / JSON Replay)</h2>
+            <span class="badge badge-muted">Offline</span>
+          </div>
+          <p class="card-desc">
+            อัปโหลดไฟล์ข้อมูลอนุกรมเวลาจากการทดลองเพื่อเล่นซ้ำบนกราฟและแบบจำลองตึก
+          </p>
+          <div class="form-row">
+            <label for="file-csv-input" class="btn btn-outline file-upload-btn">📂 เลือกไฟล์ CSV / JSON</label>
+            <input type="file" id="file-csv-input" accept=".csv,.json,.txt" class="hidden-file-input" />
+            <span id="file-chosen-name" class="card-desc">ยังไม่ได้เลือกไฟล์</span>
+            <button id="btn-stop-replay" class="btn btn-outline" disabled>หยุดเล่นซ้ำ</button>
+          </div>
+          <div id="external-nodes-list" class="nodes-list">
+            <h4>โหนดเซ็นเซอร์ในระบบ:</h4>
+            <div class="node-chip active">
+              <span class="pulse-dot"></span>
+              <span><strong>UNO-Q-TOP</strong> (Modulino® MOVEMENT) &bull; ชั้นบนสุด</span>
+            </div>
+            <div id="extra-nodes-container"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: PROJECT INFORMATION (FORMAL ACADEMIC STANDARD) -->
+    <section id="tab-project-info" class="tab-panel">
+      <div class="doc-container">
+        <!-- Formal Cover / Title Header -->
+        <div class="card doc-hero">
+          <div class="doc-hero-logos">
+            <img src="assets/logo-school.png" alt="โลโก้โรงเรียนวังน้ำเย็นวิทยาคม" class="doc-logo" />
+            <img src="assets/logo-witsip.jpg" alt="โลโก้ WIT &amp; SIP Level Up With 10" class="doc-logo" />
+          </div>
+          <div class="doc-hero-text">
+            <span class="badge badge-info">รายงานโครงงานวิทยาศาสตร์ &bull; ประเภทวิศวกรรมศาสตร์ คณิตศาสตร์ และเทคโนโลยี</span>
+            <h2 class="doc-title-th">ระบบเฝ้าระวังความผิดปกติของโครงสร้างด้วย Arduino UNO Q และ Edge AI</h2>
+            <p class="doc-title-en">Edge AI Structural Anomaly Monitoring System with Arduino UNO Q</p>
+            <p class="doc-school">โรงเรียนวังน้ำเย็นวิทยาคม &bull; หลักสูตรห้องเรียนโครงการวิทยาศาสตร์พลังสิบ ระดับมัธยมศึกษาตอนปลาย (ศูนย์แม่ข่ายโรงเรียนระยองวิทยาคม เครือข่ายภาคตะวันออก) ประจำปีการศึกษา 2569</p>
+          </div>
+
+          <div class="doc-meta-table">
+            <div class="doc-meta-cell">
+              <span class="meta-label">คณะผู้จัดทำ</span>
+              <ol class="doc-ol">
+                <li>นายสิปปกร ทองไสล</li>
+                <li>นายณัฐธวัช ชูช่อ</li>
+                <li>นายปาณวัฒน์ จงแก้ว</li>
+              </ol>
+            </div>
+            <div class="doc-meta-cell">
+              <span class="meta-label">ครูที่ปรึกษาโครงงาน</span>
+              <ol class="doc-ol">
+                <li>นายสิทธิชัย โพธิ์</li>
+                <li>นายอำนาจ ทัศนา</li>
+              </ol>
+            </div>
+            <div class="doc-meta-cell">
+              <span class="meta-label">ฮาร์ดแวร์และแพลตฟอร์มหลัก</span>
+              <ul class="doc-ul-compact">
+                <li>บอร์ดประมวลผล: <strong>Arduino UNO Q</strong> (On-device Edge AI)</li>
+                <li>เซ็นเซอร์: <strong>Modulino® MOVEMENT</strong> (LSM6DSOX 6-axis IMU)</li>
+                <li>การฝึกสอนโมเดล: <strong>Edge Impulse</strong> (Spectral Analysis / FFT)</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- Team & Advisors Photo Cards (Reference Style) -->
+        <div class="card doc-section">
+          <h3 class="doc-sec-heading"><span class="sec-num">👥</span> พัฒนาโครงงานและเว็บไซต์โดย นักเรียนห้องวิทย์พลังสิบ</h3>
+          <div class="team-grid-3">
+            <div class="showcase-card theme-gold">
+              <div class="showcase-frame">
+                <img src="assets/member-nattawat.jpg" alt="นายณัฐธวัช ชูช่อ" class="showcase-img" />
+                <span class="showcase-sticker">👑</span>
+              </div>
+              <div class="showcase-name name-gold">นายณัฐธวัช ชูช่อ</div>
+              <div class="showcase-pill">Hardware &amp; Sensor Integration</div>
+              <p class="showcase-desc">รับผิดชอบการออกแบบประกอบแบบจำลองโครงสร้างอาคาร 3 ชั้น การติดตั้งโมดูล Modulino® MOVEMENT และการทดสอบแรงกระตุ้นในห้องทดลอง</p>
+              <div class="showcase-foot">นักเรียนห้องเรียนโครงการวิทยาศาสตร์พลังสิบ</div>
+            </div>
+
+            <div class="showcase-card theme-sky">
+              <div class="showcase-frame">
+                <img src="assets/member-sippakon.jpg" alt="นายสิปปกร ทองไสล" class="showcase-img" />
+                <span class="showcase-sticker">✨</span>
+              </div>
+              <div class="showcase-name name-sky">นายสิปปกร ทองไสล</div>
+              <div class="showcase-pill">Lead Web &amp; Edge AI Developer</div>
+              <p class="showcase-desc">รับผิดชอบการออกแบบสถาปัตยกรรมเว็บแอปพลิเคชัน ระบบรับค่าเซ็นเซอร์ การสกัดสเปกตรัม FFT และการเทรนโมเดล Edge AI บน Arduino UNO Q</p>
+              <div class="showcase-foot">นักเรียนห้องเรียนโครงการวิทยาศาสตร์พลังสิบ</div>
+            </div>
+
+            <div class="showcase-card theme-pink">
+              <div class="showcase-frame">
+                <img src="assets/member-panawat.jpg" alt="นายปาณวัฒน์ จงแก้ว" class="showcase-img" />
+                <span class="showcase-sticker">💖</span>
+              </div>
+              <div class="showcase-name name-pink">นายปาณวัฒน์ จงแก้ว</div>
+              <div class="showcase-pill">UX/UI &amp; Data Analyst</div>
+              <p class="showcase-desc">รับผิดชอบการออกแบบ UX/UI แดชบอร์ด การบันทึกข้อมูลอนุกรมเวลา การสร้างเมทริกซ์ความสับสน และการประเมินผลความแม่นยำ</p>
+              <div class="showcase-foot">นักเรียนห้องเรียนโครงการวิทยาศาสตร์พลังสิบ</div>
+            </div>
+          </div>
+
+          <div class="team-section-label" style="margin-top: 22px;">ครูที่ปรึกษาโครงงาน</div>
+          <div class="team-grid-2">
+            <div class="showcase-card theme-violet">
+              <div class="showcase-frame advisor-frame">
+                <img src="assets/advisor-amnaj.png" alt="นายอำนาจ ทัศนา" class="showcase-img" />
+              </div>
+              <div class="showcase-name name-violet">นายอำนาจ ทัศนา</div>
+              <div class="showcase-pill">ครู / คศ.2 &bull; ครูที่ปรึกษาโครงงาน</div>
+              <p class="showcase-desc">ที่ปรึกษาด้านการออกแบบการทดลอง วิศวกรรมโครงสร้าง และตรวจสอบความถูกต้องทางระเบียบวิธีวิจัย</p>
+              <div class="showcase-foot">โรงเรียนวังน้ำเย็นวิทยาคม</div>
+            </div>
+
+            <div class="showcase-card theme-emerald">
+              <div class="showcase-frame advisor-frame">
+                <img src="assets/advisor-sitthichai.png" alt="นายสิทธิชัย โพธิ์" class="showcase-img" />
+              </div>
+              <div class="showcase-name name-emerald">นายสิทธิชัย โพธิ์</div>
+              <div class="showcase-pill">ครู / คศ.2 &bull; ครูที่ปรึกษาโครงงาน</div>
+              <p class="showcase-desc">ที่ปรึกษาด้านฮาร์ดแวร์ Arduino UNO Q เซ็นเซอร์ตรวจวัด และการพัฒนาระบบปัญญาประดิษฐ์ (Edge AI)</p>
+              <div class="showcase-foot">โรงเรียนวังน้ำเย็นวิทยาคม</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 1: Abstract -->
+        <div class="card doc-section">
+          <h3 class="doc-sec-heading"><span class="sec-num">1</span> บทคัดย่อ (Abstract)</h3>
+          <p class="doc-p">
+            โครงงานนี้มีวัตถุประสงค์เพื่อออกแบบและพัฒนาระบบต้นแบบสำหรับเฝ้าระวังความผิดปกติเชิงพลวัตของโครงสร้างแบบประมวลผลที่ปลายทาง (<strong>Edge AI</strong>)
+            ด้วยบอร์ด <strong>Arduino UNO Q</strong> ร่วมกับโมดูลเซ็นเซอร์วัดความเฉื่อย 6 แกน <strong>Modulino® MOVEMENT (ชิป LSM6DSOX)</strong>
+            เพื่อแก้ไขข้อจำกัดด้านความหน่วงในการส่งข้อมูลสู่ระบบคลาวด์และการแจ้งเตือนผิดพลาด (False Alarm) ของระบบตรวจวัดแบบตั้งค่าเกณฑ์คงที่ (Rule-based Threshold)
+            โดยบันทึกสัญญาณความเร่งเชิงเส้น 3 แกน (a<sub>x</sub>, a<sub>y</sub>, a<sub>z</sub>) และความเร็วเชิงมุม 3 แกน (g<sub>x</sub>, g<sub>y</sub>, g<sub>z</sub>)
+            แล้วสกัดคุณลักษณะเชิงสเปกตรัม (Spectral Analysis: FFT) เพื่อฝึกสอนโมเดล Classification ร่วมกับ Anomaly Detection บนแพลตฟอร์ม Edge Impulse
+            และนำไปประมวลผลแบบออฟไลน์บนอุปกรณ์จริง (On-device Inference) พร้อมเกณฑ์ตัดสินยืนยันผลต่อเนื่องหลายหน้าต่างเวลา
+          </p>
+        </div>
+
+        <!-- Section 2: Objectives & Hypothesis -->
+        <div class="doc-grid-2">
+          <div class="card doc-section">
+            <h3 class="doc-sec-heading"><span class="sec-num">2</span> วัตถุประสงค์ของโครงงาน</h3>
+            <ol class="doc-ol spaced">
+              <li>ออกแบบและพัฒนาระบบต้นแบบตรวจจับความผิดปกติเชิงพลวัตของโครงสร้างจำลองแบบ Edge AI ด้วยบอร์ด Arduino UNO Q ร่วมกับโมดูล Modulino® MOVEMENT</li>
+              <li>พัฒนาและประเมินประสิทธิภาพโมเดล Edge AI ในการจำแนกสภาวะ <code>ปกติ</code>, <code>ค่อนข้างปกติ</code>, <code>เฝ้าระวัง</code> และ <code>ผิดปกติ</code></li>
+              <li>ประเมินประสิทธิภาพการประมวลผลแบบออฟไลน์บนอุปกรณ์จริง ด้านระยะเวลาตอบสนอง (Inference Latency) และอัตราการแจ้งเตือนผิดพลาด (False Positive Rate)</li>
+            </ol>
+          </div>
+
+          <div class="card doc-section">
+            <h3 class="doc-sec-heading"><span class="sec-num">3</span> สมมติฐานการศึกษา</h3>
+            <ol class="doc-ol spaced">
+              <li>โมเดล Edge AI ที่ผ่านกระบวนการสกัดคุณลักษณะเชิงสเปกตรัม (Spectral Analysis) บน Edge Impulse และประมวลผลบนบอร์ด Arduino UNO Q สามารถจำแนกความแตกต่างระหว่างสภาวะปกติและสภาวะความผิดปกติจำลองของโครงสร้างได้อย่างแม่นยำ</li>
+              <li>การใช้เกณฑ์ตัดสินใจยืนยันผลต่อเนื่องหลายหน้าต่างเวลา (Decision Logic) บนอุปกรณ์ ช่วยให้แจ้งเตือนความผิดปกติแบบเรียลไทม์ได้อย่างรวดเร็ว โดยมีอัตราการแจ้งเตือนผิดพลาดต่ำ และทำงานได้โดยไม่ต้องเชื่อมต่อคลาวด์</li>
+            </ol>
+          </div>
+        </div>
+
+        <!-- Section 4: System Architecture & Physics -->
+        <div class="card doc-section">
+          <h3 class="doc-sec-heading"><span class="sec-num">4</span> สถาปัตยกรรมระบบและหลักการทางฟิสิกส์</h3>
+          <div class="arch-pipeline">
+            <div class="arch-node">
+              <span class="arch-step-num">ขั้นที่ 1</span>
+              <strong>แบบจำลองโครงสร้างอาคาร</strong>
+              <small>โครงสร้างเสา-คาน 3 ชั้น</small>
+            </div>
+            <div class="arch-connector">&rarr;</div>
+            <div class="arch-node">
+              <span class="arch-step-num">ขั้นที่ 2</span>
+              <strong>Modulino® MOVEMENT</strong>
+              <small>6-axis IMU (LSM6DSOX, 3.3V)</small>
+            </div>
+            <div class="arch-connector">&rarr;</div>
+            <div class="arch-node">
+              <span class="arch-step-num">ขั้นที่ 3</span>
+              <strong>Arduino UNO Q</strong>
+              <small>Qwiic / I&sup2;C + Edge AI (FFT + NN)</small>
+            </div>
+            <div class="arch-connector">&rarr;</div>
+            <div class="arch-node">
+              <span class="arch-step-num">ขั้นที่ 4</span>
+              <strong>แสดงผล &amp; แจ้งเตือนเรียลไทม์</strong>
+              <small>Decision Logic 3 ระดับ</small>
+            </div>
+          </div>
+
+          <div class="doc-grid-2" style="margin-top: 14px;">
+            <div class="formula-box">
+              <div class="formula-title">สมการการเคลื่อนที่ของนิวตันในรูปแคลคูลัส (Equation of Motion)</div>
+              <div class="formula-math calc-eq">
+                <span>m</span>
+                <span class="frac"><span class="num">d<sup>2</sup>x</span><span class="den">dt<sup>2</sup></span></span>
+                <span>+ c</span>
+                <span class="frac"><span class="num">dx</span><span class="den">dt</span></span>
+                <span>+ kx = F(t)</span>
+              </div>
+              <div class="formula-sub">
+                (เมื่อสั่นอิสระไม่คิดแรงหน่วง c = 0 จะได้ความถี่ธรรมชาติ &nbsp;f<sub>n</sub> = (1 / 2&pi;) &times; &radic;(k / m))
+              </div>
+              <p class="card-desc">
+                โดย <strong>m</strong> คือมวล, <strong>c</strong> คือสัมประสิทธิ์ความหน่วง, <strong>k</strong> คือความแข็งเกร็งโครงสร้าง และ <strong>d<sup>2</sup>x/dt<sup>2</sup></strong> คือความเร่งที่วัดได้จากเซ็นเซอร์
+              </p>
+            </div>
+            <div class="formula-box">
+              <div class="formula-title">เกณฑ์ตัดสินใจแจ้งเตือน 3 ระดับ (Decision Logic)</div>
+              <ul class="doc-ul-compact" style="margin-top: 6px;">
+                <li><strong style="color:var(--green);">ระดับ 1 (ปกติ):</strong> คลาสปกติ ความมั่นใจ &ge; 70% และ Anomaly Score &le; เกณฑ์</li>
+                <li><strong style="color:var(--amber);">ระดับ 2 (เฝ้าระวัง):</strong> ความมั่นใจต่ำกว่าเกณฑ์ หรือพบผิดปกติ 1 หน้าต่างเวลา</li>
+                <li><strong style="color:var(--red);">ระดับ 3 (แจ้งเตือน):</strong> ผิดปกติต่อเนื่องครบ N หน้าต่างเวลา (2–3 รอบติดกัน)</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 5: Scope, Limitations & Future Work -->
+        <div class="doc-grid-2">
+          <div class="card doc-section">
+            <h3 class="doc-sec-heading"><span class="sec-num">5</span> ขอบเขตและข้อจำกัดของการศึกษา</h3>
+            <ul class="bullet-list">
+              <li><strong>ขอบเขตการทดสอบ:</strong> ทดสอบบนแบบจำลองโครงสร้างขนาดเล็กในห้องปฏิบัติการเท่านั้น ไม่สามารถนำไปใช้อ้างอิงเพื่อวัดหรือรับรองความปลอดภัยทางวิศวกรรมของอาคารจริงทั้งหลังได้โดยตรง</li>
+              <li><strong>จุดตรวจวัด:</strong> ชุดทดลองพื้นฐานติดตั้งเซ็นเซอร์ Modulino® MOVEMENT 1 จุดบริเวณชั้นบนสุด จึงสะท้อนการสั่นสะเทือนเฉพาะตำแหน่งที่ติดตั้ง (ต่อยอดเพิ่มโหนดเสริมได้ผ่านหน้าเชื่อมต่อเซ็นเซอร์)</li>
+            </ul>
+          </div>
+
+          <div class="card doc-section">
+            <h3 class="doc-sec-heading"><span class="sec-num">6</span> แนวทางการพัฒนาต่อยอด (บทที่ 5)</h3>
+            <ul class="bullet-list">
+              <li><strong>Multi-point &amp; Environmental Sensing:</strong> เพิ่มจุดติดตั้งเซ็นเซอร์หลายชั้นของโครงสร้าง และเพิ่มเซ็นเซอร์วัดความดันบรรยากาศ BME280</li>
+              <li><strong>บูรณาการข้อมูลภัยพิบัติ:</strong> เชื่อมต่อข้อมูลแผ่นดินไหวแบบเปิด (Open Data API) จาก USGS และกรมอุตุนิยมวิทยา คำนวณระยะทางด้วยสมการ Haversine ร่วมกับเว็บแดชบอร์ดแจ้งเตือนเรียลไทม์</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: EXPERIMENT TABLES & EVALUATION -->
+    <section id="tab-results" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <h2>ตารางที่ 3.1 การกำหนดสภาวะทดสอบและวิธีจำลองความผิดปกติ</h2>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>รหัสคลาส (Label)</th>
+                <th>สภาวะจำลอง</th>
+                <th>วิธีการจัดเตรียมแบบจำลอง</th>
+                <th>ผลทางกายภาพที่คาดว่าจะเปลี่ยนแปลง</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>ปกติ</code></td>
+                <td>สภาวะปกติ (โครงสร้างแข็งแรง / อยู่นิ่ง)</td>
+                <td>แบบจำลองโครงสร้างอาคาร 3 ชั้นสมบูรณ์ วางนิ่งบนฐานทดสอบ ไม่มีแรงกระตุ้นรบกวนผิดปกติ</td>
+                <td>ค่าความเร่งและความเร็วเชิงมุมต่ำคงที่ ความถี่ธรรมชาติและระยะโยกยอดตึกอยู่ในเกณฑ์ปลอดภัย</td>
+              </tr>
+              <tr>
+                <td><code>ค่อนข้างปกติ</code></td>
+                <td>สั่นสะเทือนระดับต่ำ (ใช้งานทั่วไป)</td>
+                <td>ให้แรงกระตุ้นระดับเบาอย่างสม่ำเสมอบนแบบจำลองโครงสร้างอาคาร 3 ชั้นที่สมบูรณ์</td>
+                <td>สั่นด้วยความถี่ธรรมชาติปกติ แอมพลิจูดสม่ำเสมอ ระยะโยกยอดตึกและการบิดตัวเชิงมุมต่ำ</td>
+              </tr>
+              <tr>
+                <td><code>เฝ้าระวัง</code></td>
+                <td>สั่นสะเทือนระดับปานกลาง (ควรติดตาม)</td>
+                <td>เพิ่มแรงกระตุ้นระดับปานกลางหรือจำลองแรงสั่นสะเทือนต่อเนื่องเพื่อให้โครงสร้างตอบสนองมากขึ้น</td>
+                <td>ความเร่ง RMS และระยะโยกยอดตึกเพิ่มขึ้น ความถี่เด่นเริ่มเบี่ยงเบนจากสภาวะปกติ ควรเฝ้าระวัง</td>
+              </tr>
+              <tr>
+                <td><code>ผิดปกติ</code></td>
+                <td>สภาวะผิดปกติ (สั่นรุนแรง / เสี่ยงเสียหาย)</td>
+                <td>ให้แรงกระตุ้นรุนแรงหรือจำลองความเสียหายของโครงสร้างทำให้พฤติกรรมการสั่นเปลี่ยนแปลงชัดเจน</td>
+                <td>แอมพลิจูดความเร่ง ความเร็วเชิงมุม และระยะโยกยอดตึกสูงขึ้นมาก สเปกตรัมความถี่เปลี่ยนไปอย่างมีนัยสำคัญ</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>ตารางบันทึกและคำนวณเมทริกซ์ความสับสน (Confusion Matrix &amp; Metrics)</h2>
+          <button id="btn-calc-metrics" class="btn btn-sm btn-primary">คำนวณค่าสถิติใหม่</button>
+        </div>
+        <p class="card-desc">กรอกจำนวนครั้งจากการทดสอบจริงบนบอร์ด Arduino UNO Q เพื่อคำนวณ Accuracy, Precision, Recall และ F1-Score อัตโนมัติ</p>
+        <div class="table-wrap">
+          <table class="cm-table">
+            <thead>
+              <tr>
+                <th>สภาวะจริง \ ผลทำนาย</th>
+                <th>ปกติ</th>
+                <th>ค่อนข้างปกติ</th>
+                <th>เฝ้าระวัง</th>
+                <th>ผิดปกติ</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th>จริง: ปกติ</th>
+                <td><input type="number" class="cm-input" data-r="0" data-c="0" value="20" min="0" /></td>
+                <td><input type="number" class="cm-input" data-r="0" data-c="1" value="0" min="0" /></td>
+                <td><input type="number" class="cm-input" data-r="0" data-c="2" value="0" min="0" /></td>
+                <td><input type="number" class="cm-input" data-r="0" data-c="3" value="0" min="0" /></td>
+              </tr>
+              <tr>
+                <th>จริง: ค่อนข้างปกติ</th>
+                <td><input type="number" class="cm-input" data-r="1" data-c="0" value="0" min="0" /></td>
+                <td><input type="number" class="cm-input" data-r="1" data-c="1" value="19" min="0" /></td>
+                <td><input type="number" class="cm-input" data-r="1" data-c="2" value="1" min="0" /></td>
+                <td><input type="number" class="cm-input" data-r="1" data-c="3" value="0" min="0" /></td>
+              </tr>
+              <tr>
+                <th>จริง: เฝ้าระวัง</th>
+                <td><input type="number" class="cm-input" data-r="2" data-c="0" value="0" min="0" /></td>
+                <td><input type="number" class="cm-input" data-r="2" data-c="1" value="1" min="0" /></td>
+                <td><input type="number" class="cm-input" data-r="2" data-c="2" value="19" min="0" /></td>
+                <td><input type="number" class="cm-input" data-r="2" data-c="3" value="0" min="0" /></td>
+              </tr>
+              <tr>
+                <th>จริง: ผิดปกติ</th>
+                <td><input type="number" class="cm-input" data-r="3" data-c="0" value="0" min="0" /></td>
+                <td><input type="number" class="cm-input" data-r="3" data-c="1" value="0" min="0" /></td>
+                <td><input type="number" class="cm-input" data-r="3" data-c="2" value="1" min="0" /></td>
+                <td><input type="number" class="cm-input" data-r="3" data-c="3" value="19" min="0" /></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div id="metrics-summary" class="metrics-summary"></div>
+      </div>
+    </section>
+
+    <!-- TAB 5: CLEARLY SEPARATED 2-LAYER BACKUP & TRAINING SYSTEMS -->
+    <section id="tab-backups" class="tab-panel">
+      <!-- LAYER 1: 3-DAY EVENT & ALERT HISTORY BACKUP SYSTEM -->
+      <div class="system-layer layer-backup">
+        <div class="layer-banner">
+          <div class="layer-title-group">
+            <span class="layer-badge layer-badge-blue">ระบบที่ 1</span>
+            <div>
+              <h2>ระบบแบ็คอัพประวัติเหตุการณ์และการแจ้งเตือน (อัตโนมัติทุก 3 วัน)</h2>
+              <p class="card-desc">จัดการไฟล์ประวัติ เปิดดูข้อมูลย้อนหลัง ส่งออกโฟลเดอร์แยกเคส และดูประวัติการดาวน์โหลด</p>
+            </div>
+          </div>
+          <span id="backup-schedule-badge" class="badge badge-info">รอบอัตโนมัติ: ทุก 3 วัน</span>
+        </div>
+
+        <div class="backup-workspace">
+          <!-- Layer 1 Left: Stats & Backup Controls -->
+          <div class="card compact-card" style="margin-bottom:0;">
+            <div class="backup-stats-row" style="grid-template-columns: 1fr 1fr; margin-top:0;">
+              <div class="metric-card-sm">
+                <span>ประวัติที่รอแบ็คอัพ</span>
+                <strong id="bk-pending-count">0 รายการ</strong>
+              </div>
+              <div class="metric-card-sm">
+                <span>แบ็คอัพล่าสุด</span>
+                <strong id="bk-last-time">ยังไม่เคยแบ็คอัพ</strong>
+              </div>
+              <div class="metric-card-sm">
+                <span>รอบถัดไปอัตโนมัติ</span>
+                <strong id="bk-next-time">อีก 3 วัน</strong>
+              </div>
+              <div class="metric-card-sm">
+                <span>ไฟล์ที่เก็บในเว็บ</span>
+                <strong id="bk-total-files">0 ไฟล์</strong>
+              </div>
+            </div>
+
+            <div class="backup-action-bar" style="flex-direction:column; gap:10px;">
+              <div class="action-group">
+                <span class="action-group-label">1. สำรองเก็บในเว็บ:</span>
+                <button id="btn-backup-now" class="btn btn-sm btn-primary">💾 แบ็คอัพตอนนี้</button>
+                <button id="btn-clear-all-backups" class="btn btn-sm btn-outline">🗑️ ล้างทั้งหมด</button>
+              </div>
+              <div class="action-group">
+                <span class="action-group-label">2. ส่งออกแยกเคส:</span>
+                <button id="btn-backup-folder" class="btn btn-sm btn-primary">📁 ลงโฟลเดอร์</button>
+                <button id="btn-backup-zip" class="btn btn-sm btn-outline">📦 โหลด .ZIP</button>
+              </div>
+              <div class="action-group">
+                <span class="action-group-label">3. โหลดไฟล์สรุป:</span>
+                <button id="btn-backup-dl-json" class="btn btn-sm btn-outline">📥 .JSON</button>
+                <button id="btn-backup-dl-csv" class="btn btn-sm btn-outline">📥 .CSV</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Layer 1 Right: Saved Files / Viewer / Download History -->
+          <div class="card compact-card" style="margin-bottom:0;">
+            <div class="subtabs-bar">
+              <button class="subtab-btn active" data-subtab="files" onclick="switchBackupSubTab('files')">📂 ไฟล์ในเว็บ</button>
+              <button class="subtab-btn" data-subtab="viewer" onclick="switchBackupSubTab('viewer')">👁️ ดูข้อมูลในไฟล์</button>
+              <button class="subtab-btn" data-subtab="history" onclick="switchBackupSubTab('history')">📜 ประวัติการโหลด</button>
+            </div>
+
+            <div id="bk-sub-files" class="subtab-panel active">
+              <div id="backup-file-list" class="backup-file-list">
+                <div class="empty-state">ยังไม่มีไฟล์แบ็คอัพ กดปุ่ม "💾 แบ็คอัพตอนนี้" เพื่อสร้างไฟล์แรก</div>
+              </div>
+            </div>
+
+            <div id="bk-sub-viewer" class="subtab-panel">
+              <div class="card-header" style="margin-bottom: 8px;">
+                <div>
+                  <h3 id="viewer-title">ดูข้อมูลในไฟล์แบ็คอัพ</h3>
+                  <p id="viewer-subtitle" class="card-desc">คลิกปุ่ม "ดูข้อมูล" จากแท็บไฟล์ในเว็บเพื่อเปิดอ่าน</p>
+                </div>
+                <div class="form-row" style="margin-top: 0;">
+                  <button id="btn-dl-json" class="btn btn-sm btn-outline" disabled>⬇️ .JSON</button>
+                  <button id="btn-dl-csv" class="btn btn-sm btn-outline" disabled>⬇️ .CSV</button>
+                </div>
+              </div>
+              <div class="table-wrap viewer-table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>เวลา</th>
+                      <th>เหตุการณ์ / สถานะ</th>
+                      <th>ความถี่</th>
+                      <th>ความมั่นใจ</th>
+                      <th>Score</th>
+                    </tr>
+                  </thead>
+                  <tbody id="viewer-table-body">
+                    <tr><td colspan="5" style="text-align:center; color: var(--text-muted);">ยังไม่ได้เลือกไฟล์</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div id="bk-sub-history" class="subtab-panel">
+              <div class="card-header" style="margin-bottom: 8px;">
+                <span class="card-desc">บันทึกทุกครั้งที่ส่งออกไฟล์หรือโฟลเดอร์แยกเคส</span>
+                <button id="btn-clear-dl-history" class="btn btn-sm btn-outline">ล้างประวัติการโหลด</button>
+              </div>
+              <div class="table-wrap viewer-table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>วัน / เวลา</th>
+                      <th>รูปแบบ</th>
+                      <th>ชื่อไฟล์ / โฟลเดอร์</th>
+                      <th>สรุปแยกตามเคส</th>
+                    </tr>
+                  </thead>
+                  <tbody id="dl-history-body">
+                    <tr><td colspan="4" style="text-align:center; color:var(--text-muted);">ยังไม่มีประวัติการดาวน์โหลด</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- LAYER 2: 50 HZ RAW 6-AXIS EDGE IMPULSE TRAINING DATASET RECORDER -->
+      <div class="system-layer layer-training">
+        <div class="layer-banner">
+          <div class="layer-title-group">
+            <span class="layer-badge layer-badge-emerald">ระบบที่ 2</span>
+            <div>
+              <h2>ระบบเก็บข้อมูลดิบ 6 แกนสำหรับนำไปเทรนโมเดล (Edge Impulse Training Dataset)</h2>
+              <p class="card-desc">บันทึกสัญญาณดิบความถี่ 50 Hz (<code>timestamp, ax, ay, az, gx, gy, gz</code>) แยกออกจากประวัติเหตุการณ์เพื่อนำไปอัปโหลดเทรนต่อ</p>
+            </div>
+          </div>
+          <span id="train-rec-badge" class="badge badge-muted">ไม่ได้บันทึก</span>
+        </div>
+
+        <div class="backup-workspace">
+          <!-- Layer 2 Left: Recorder Controls & Exports -->
+          <div class="card compact-card" style="margin-bottom:0;">
+            <div class="form-row" style="margin-top:0;">
+              <select id="train-label-select" style="flex:1; min-width:160px;">
+                <option value="AUTO">อัตโนมัติ (ตามสภาวะปัจจุบัน)</option>
+                <option value="ปกติ">ปกติ</option>
+                <option value="ค่อนข้างปกติ">ค่อนข้างปกติ</option>
+                <option value="เฝ้าระวัง">เฝ้าระวัง</option>
+                <option value="ผิดปกติ">ผิดปกติ</option>
+              </select>
+              <button id="btn-toggle-train-rec" class="btn btn-sm btn-primary">🔴 เริ่มเก็บข้อมูล (50 Hz)</button>
+              <button id="btn-clear-train-data" class="btn btn-sm btn-outline">ล้าง</button>
+            </div>
+
+            <div class="backup-stats-row" style="grid-template-columns: 1fr 1fr; margin-top: 12px;">
+              <div class="metric-card-sm">
+                <span>จำนวนตัวอย่างที่เก็บได้</span>
+                <strong id="train-sample-count">0 ตัวอย่าง</strong>
+              </div>
+              <div class="metric-card-sm">
+                <span>ความยาวข้อมูลรวม</span>
+                <strong id="train-duration">0.0 วินาที</strong>
+              </div>
+            </div>
+
+            <div class="form-row" style="margin-top: 12px;">
+              <span class="action-group-label">ส่งออกชุดข้อมูลเทรน:</span>
+              <button id="btn-export-train-csv" class="btn btn-sm btn-primary" disabled>📥 Edge Impulse CSV</button>
+              <button id="btn-export-train-ei" class="btn btn-sm btn-outline" disabled>📥 Edge Impulse JSON</button>
+              <button id="btn-export-train-py" class="btn btn-sm btn-outline" disabled>📥 Python/Excel CSV</button>
+            </div>
+          </div>
+
+          <!-- Layer 2 Right: Live 6-Axis Chart + Streaming Preview -->
+          <div class="card compact-card" style="margin-bottom:0;">
+            <div class="live-preview-header">
+              <span>📈 กราฟสัญญาณ 6 แกนขณะเก็บข้อมูล (เรียลไทม์)</span>
+              <span class="legend-inline">
+                <i class="dot-cyan"></i> a<sub>x</sub>
+                <i class="dot-emerald"></i> a<sub>y</sub>
+                <i class="dot-amber"></i> g<sub>z</sub>
+                <span id="live-stream-status" class="badge badge-success">Live</span>
+              </span>
+            </div>
+            <canvas id="rec-live-chart" width="460" height="115" class="rec-live-chart"></canvas>
+            <div class="table-wrap" style="max-height: 135px; overflow-y: auto; margin-top: 8px;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>เวลา</th>
+                    <th>คลาส</th>
+                    <th>a<sub>x</sub> / a<sub>y</sub> / a<sub>z</sub></th>
+                    <th>g<sub>x</sub> / g<sub>y</sub> / g<sub>z</sub></th>
+                    <th>Hz</th>
+                    <th>Score</th>
+                  </tr>
+                </thead>
+                <tbody id="live-backup-preview-body">
+                  <tr><td colspan="6" style="text-align:center;color:var(--text-muted);">กำลังรอข้อมูล...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- LAYER 3: TEACHABLE-STYLE IN-BROWSER AI TRAINER -->
+      <div class="system-layer layer-tfjs">
+        <div class="layer-banner">
+          <div class="layer-title-group">
+            <span class="layer-badge layer-badge-violet">ระบบที่ 3</span>
+            <div>
+              <h2>สร้างคลาส &amp; เทรน AI บนหน้าเว็บเอง (Teachable Edge AI)</h2>
+              <p class="card-desc">1. ตั้งชื่อคลาสเพิ่มได้ไม่จำกัด &rarr; 2. กดอัดข้อมูลแต่ละคลาสจนพอใจ &rarr; 3. กดเทรน &rarr; 4. นำไปใช้จริง / โหลดเก็บ / อัปโหลดใช้ซ้ำ</p>
+            </div>
+          </div>
+          <span id="tfjs-model-status" class="badge badge-muted">ยังไม่ได้เทรนโมเดล</span>
+        </div>
+
+        <div class="backup-workspace">
+          <!-- Layer 3 Left: Dynamic Class Manager + Train Controls -->
+          <div class="card compact-card" style="margin-bottom:0;">
+            <!-- 1. Add Custom Class -->
+            <div class="form-row" style="margin-top:0;">
+              <input id="new-class-input" type="text" placeholder="ตั้งชื่อคลาสใหม่ (เช่น Anomaly_Crack)" style="min-width:160px;" />
+              <button id="btn-add-class" class="btn btn-sm btn-primary">+ เพิ่มคลาส</button>
+            </div>
+
+            <!-- 2. Per-Class Record List -->
+            <div id="tfjs-class-list" class="tfjs-class-list"></div>
+
+            <!-- 3. Train & Demo Controls -->
+            <div class="form-row" style="margin-top: 10px;">
+              <label>Epochs: <input id="tfjs-epochs" type="number" min="10" max="150" value="40" class="cm-input" style="width:56px;" /></label>
+              <button id="btn-tfjs-train" class="btn btn-sm btn-primary">🧠 เทรนโมเดล AI</button>
+              <button id="btn-tfjs-demo-data" class="btn btn-sm btn-outline" title="เติมข้อมูลตัวอย่าง 4 คลาส">⚡ เติมข้อมูลตัวอย่าง</button>
+            </div>
+
+            <div class="tfjs-progress-wrap">
+              <div class="decision-header">
+                <span id="tfjs-progress-text">พร้อมเทรน (ต้องมีอย่างน้อย 2 คลาสที่มีข้อมูล)</span>
+                <strong id="tfjs-loss-text">Acc: - | Loss: -</strong>
+              </div>
+              <div class="prob-bar-bg"><div id="tfjs-progress-bar" class="prob-bar fill-blue" style="width: 0%;"></div></div>
+            </div>
+
+            <!-- 4, 5, 6: Use Live / Save File / Upload File to Reuse -->
+            <div class="form-row" style="margin-top: 10px;">
+              <button id="btn-tfjs-activate" class="btn btn-sm btn-primary" disabled>🤖 นำไปใช้จริงบนหน้าหลัก</button>
+              <button id="btn-tfjs-save" class="btn btn-sm btn-outline" disabled>💾 โหลดโมเดล (.json)</button>
+              <label for="input-tfjs-load" class="btn btn-sm btn-outline file-upload-btn">📂 อัปโหลดโมเดลใช้ซ้ำ</label>
+              <input id="input-tfjs-load" type="file" accept=".json" class="hidden-file-input" />
+            </div>
+          </div>
+
+          <!-- Layer 3 Right: Training Loss & Accuracy Curve -->
+          <div class="card compact-card" style="margin-bottom:0;">
+            <div class="live-preview-header">
+              <span>📈 กราฟผลการเรียนรู้ของโมเดล (Accuracy &amp; Loss)</span>
+              <span class="legend-inline">
+                <i class="dot-emerald"></i> Accuracy
+                <i class="dot-amber"></i> Loss
+              </span>
+            </div>
+            <div class="backup-stats-row" style="grid-template-columns: 1fr 1fr; margin: 0 0 10px;">
+              <div class="metric-card-sm">
+                <span>หน้าต่างข้อมูลรวม</span>
+                <strong id="tfjs-window-count">0 Windows</strong>
+              </div>
+              <div class="metric-card-sm">
+                <span>ความแม่นยำ (Train Acc)</span>
+                <strong id="tfjs-train-acc">-</strong>
+              </div>
+            </div>
+            <canvas id="tfjs-chart" width="460" height="175"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+    <!-- TAB 6: EARTHQUAKE OPEN DATA & HAVERSINE (CHAPTER 5.3) -->
+    <section id="tab-earthquake" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>บูรณาการข้อมูลแผ่นดินไหวหลายแหล่ง (TMD กรมอุตุฯ + USGS + EMSC)</h2>
+            <p class="card-desc">ดึงข้อมูลแผ่นดินไหวจากกรมอุตุนิยมวิทยา (ไทย) และหน่วยงานสากล พร้อมคำนวณระยะห่าง (km) ด้วยสมการ Haversine</p>
+          </div>
+          <div class="form-row" style="margin-top:0;">
+            <span id="eq-status-badge" class="badge badge-info">พร้อมดึงข้อมูล</span>
+            <button id="btn-fetch-eq" class="btn btn-sm btn-primary">🔄 อัปเดตทุกแหล่งข้อมูล</button>
+          </div>
+        </div>
+
+        <div class="eq-station-bar">
+          <label>ละติจูด: <input id="eq-lat" type="number" step="0.001" value="13.503" /></label>
+          <label>ลองจิจูด: <input id="eq-lon" type="number" step="0.001" value="102.185" /></label>
+          <button id="btn-use-gps" class="btn btn-sm btn-outline">📍 ใช้ตำแหน่ง GPS ของฉัน</button>
+          <span id="eq-location-label" class="card-desc">สถานี: อ.วังน้ำเย็น จ.สระแก้ว</span>
+        </div>
+
+        <div class="form-row" style="margin-top:10px;">
+          <span class="control-label">กรองแหล่งข้อมูล:</span>
+          <button class="btn btn-sm eq-filter-btn active" data-src="ALL">ทั้งหมด (Multi-Source)</button>
+          <button class="btn btn-sm eq-filter-btn" data-src="TMD">🇹🇭 TMD (กรมอุตุฯ ไทย)</button>
+          <button class="btn btn-sm eq-filter-btn" data-src="USGS">USGS (สหรัฐฯ)</button>
+          <button class="btn btn-sm eq-filter-btn" data-src="EMSC">EMSC (สากล)</button>
+          <button class="btn btn-sm eq-filter-btn" data-src="NEAR">ใกล้เรา (&le; 1,500 km)</button>
+        </div>
+
+        <!-- Quick External Reference Links (TMD & USGS Map) -->
+        <div class="eq-quick-links" style="margin-top:12px;">
+          <a href="https://earthquake.tmd.go.th/" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline">
+            🇹🇭 เช็กแผ่นดินไหวในไทย/ภาคเหนือ (TMD)
+          </a>
+          <a href="https://earthquake.tmd.go.th/eq-monitor.html" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline">
+            🔔 จอเฝ้าระวังพร้อมเสียงเตือน (TMD Monitor)
+          </a>
+          <a href="https://earthquake.usgs.gov/earthquakes/map/" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline">
+            🗺️ แผนที่รอยเลื่อน &amp; เหตุการณ์ใหญ่ทั่วโลก (USGS Map)
+          </a>
+        </div>
+
+        <!-- Add Custom GeoJSON / API Source -->
+        <div class="form-row" style="margin-top:10px;">
+          <input id="eq-custom-url" type="text" placeholder="เพิ่มลิงก์ข้อมูล GeoJSON เพิ่มเติม (เช่น https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_month.geojson)" />
+          <button id="btn-add-eq-source" class="btn btn-sm btn-primary">+ เพิ่มแหล่งข้อมูล</button>
+        </div>
+        <div id="eq-custom-sources-list" class="form-row" style="margin-top:6px;"></div>
+
+        <div class="backup-stats-row" style="margin-top:12px;">
+          <div class="metric-card-sm">
+            <span>เหตุการณ์รวมทุกแหล่ง</span>
+            <strong id="eq-total-count">-</strong>
+          </div>
+          <div class="metric-card-sm">
+            <span>ใกล้เราที่สุด (Haversine)</span>
+            <strong id="eq-nearest-dist">-</strong>
+          </div>
+          <div class="metric-card-sm">
+            <span>ขนาดสูงสุดในรอบ 7 วัน</span>
+            <strong id="eq-max-mag">-</strong>
+          </div>
+          <div class="metric-card-sm">
+            <span>เวลาคลื่น S-Wave โดยประมาณ</span>
+            <strong id="eq-swave-eta">-</strong>
+          </div>
+        </div>
+      </div>
+
+      <div id="eq-main-layout" class="eq-main-layout">
+        <div id="eq-map-card" class="card">
+          <div class="card-header">
+            <h2>แผนที่แสดงจุดแผ่นดินไหวรอบตัวเรา</h2>
+            <div class="form-row" style="margin-top:0;">
+              <button id="btn-map-home" class="btn btn-sm btn-outline" title="ซูมมาที่สถานี">📍 สถานี</button>
+              <button id="btn-map-world" class="btn btn-sm btn-outline" title="ดูแผนที่โลก">🌏 ทั้งโลก</button>
+              <button id="btn-map-expand" class="btn btn-sm btn-primary" title="ขยาย/ย่อกรอบแผนที่">⤢ ขยายแผนที่</button>
+            </div>
+          </div>
+          <div id="eq-world-map" class="eq-world-map"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>รายการแผ่นดินไหวล่าสุดและระยะทางจากตำแหน่งของเรา</h2>
+          </div>
+          <div class="table-wrap" style="max-height:360px; overflow-y:auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>แหล่งข้อมูล</th>
+                  <th>เวลา (ไทย)</th>
+                  <th>ขนาด</th>
+                  <th>บริเวณศูนย์กลาง</th>
+                  <th>ห่างจากเรา (km / ทิศ)</th>
+                  <th>ระดับเฝ้าระวัง</th>
+                </tr>
+              </thead>
+              <tbody id="eq-table-body">
+                <tr><td colspan="6" style="text-align:center; color:var(--text-muted);">กำลังโหลดข้อมูล...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <script src="world-map-data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
